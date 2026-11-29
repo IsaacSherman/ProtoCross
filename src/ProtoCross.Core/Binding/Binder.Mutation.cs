@@ -585,7 +585,7 @@ public sealed partial class Binder
         OnRefusedExpression? handled,
         Scope scope,
         MethodContext context)
-        => AnswerRefusal(BindInvocation(invocation, scope, context), handled, scope, context);
+        => AnswerRefusal(BindInvocation(invocation, scope, context), handled, standsOnItsOwn: true, scope, context);
 
     /// <summary>
     /// Reports a statement that is an expression but not a call, whose value would be computed and

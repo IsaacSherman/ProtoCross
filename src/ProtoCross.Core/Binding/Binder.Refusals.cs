@@ -104,13 +104,20 @@ public sealed partial class Binder
 
     /// <summary>Binds a call written with an <c>on_refused</c> clause, for its value.</summary>
     private IrExpression BindOnRefused(OnRefusedExpression handled, Scope scope, MethodContext context)
-        => AnswerRefusal(ValueOfCall(handled.Call, scope, context), handled, scope, context);
+        => AnswerRefusal(ValueOfCall(handled.Call, scope, context), handled, StandsOnItsOwn(handled, context), scope, context);
+
+    /// <summary>Whether <paramref name="written"/> is the expression the statement being bound holds that stands on its own.</summary>
+    private static bool StandsOnItsOwn(Expression written, MethodContext context) => ReferenceEquals(written, context.Standing);
 
     /// <summary>
     /// What <paramref name="bound"/>, a call as it was bound, gives once a refusal from it is answered: the call
     /// to a method that may refuse with what the clause says, or the call itself for one that cannot.
     /// </summary>
     /// <param name="handled">The call with the clause written after it, or null where none was written.</param>
+    /// <param name="standsOnItsOwn">
+    /// Whether the call is the expression its statement holds that stands on its own, which alone may refuse from
+    /// where it is, so that help offers a refusal only to a call that may write one.
+    /// </param>
     /// <remarks>
     /// <para>
     /// Every call passes through here, whatever holds it, so a backend never meets a call to a method that may
@@ -124,11 +131,12 @@ public sealed partial class Binder
     /// fallback is not bound, as that one's is not. A call that failed to bind has said why already.
     /// </para>
     /// </remarks>
-    private IrExpression AnswerRefusal(IrExpression bound, OnRefusedExpression? handled, Scope scope, MethodContext context)
+    private IrExpression AnswerRefusal(
+        IrExpression bound, OnRefusedExpression? handled, bool standsOnItsOwn, Scope scope, MethodContext context)
     {
         if (bound is IrElementLookup { OnRefused: OutOfRangeBehavior.Unstated } lookup)
         {
-            return AnswerOutOfRange(lookup, handled, scope, context);
+            return AnswerOutOfRange(lookup, handled, standsOnItsOwn, scope, context);
         }
 
         if (bound is not IrMethodCall { Target.CanRefuse: true } call)
@@ -158,14 +166,14 @@ public sealed partial class Binder
                 $"'{call.Target.Name}' may refuse with '{refusal.DisplayName}', so a call to it has to say what a "
                 + "refusal makes of it.",
                 call.Span,
-                $"{Written(WaysToAnswer(call, context))} (spec 16.3).");
+                $"{Written(WaysToAnswer(call, standsOnItsOwn, context))} (spec 16.3).");
             return new IrRefusableCall(call, RefusalBehavior.Unstated, null, call.Span);
         }
 
         var clause = handled.Clause;
         if (clause.PassesItOn)
         {
-            ReportIfItCannotBePassedOn(call, clause, context);
+            ReportIfItCannotBePassedOn(call, clause, standsOnItsOwn, context);
             return new IrRefusableCall(call, RefusalBehavior.Refuse, null, handled.Span);
         }
 
@@ -179,12 +187,12 @@ public sealed partial class Binder
 
         if (clause.Fallback is not { } written)
         {
-            ReportIfTerminationIsForbidden("'on_refused fail'", clause.Span, WaysToAnswer(call, context));
+            ReportIfTerminationIsForbidden("'on_refused fail'", clause.Span, WaysToAnswer(call, standsOnItsOwn, context));
             return new IrRefusableCall(call, RefusalBehavior.Fail, null, handled.Span);
         }
 
         return new IrRefusableCall(
-            call, RefusalBehavior.Fallback, BindRefusalFallback(call, written, scope, afterTheCall), handled.Span);
+            call, RefusalBehavior.Fallback, BindRefusalFallback(call, written, standsOnItsOwn, scope, afterTheCall), handled.Span);
     }
 
     /// <summary>The ways a call to <paramref name="call"/>'s method may answer a refusal from where it is, as help to write one.</summary>
@@ -198,8 +206,12 @@ public sealed partial class Binder
     /// could pass the refusal on if it declared one is told so: a call that gives nothing has no fallback, and
     /// refusing in turn is then the only answer left.
     /// </para>
+    /// <para>
+    /// A call inside another expression is offered no refusal at all, since it may not refuse from where it is
+    /// (<c>PC0142</c>): only a fallback, and <c>fail</c> where the project allows it.
+    /// </para>
     /// </remarks>
-    private List<string> WaysToAnswer(IrMethodCall call, MethodContext context)
+    private List<string> WaysToAnswer(IrMethodCall call, bool standsOnItsOwn, MethodContext context)
     {
         List<string> ways = call.Type is VoidType ? [] : [$"'on_refused' and a '{call.Type.DisplayName}' after the call"];
         if (!TerminationIsForbidden)
@@ -207,6 +219,11 @@ public sealed partial class Binder
             ways.Add(ways.Count == 0
                 ? "'on_refused fail' after the call to end the program where it refuses"
                 : "'on_refused fail' to end the program where it refuses");
+        }
+
+        if (!standsOnItsOwn)
+        {
+            return ways;
         }
 
         var refusal = call.Target.Refusal!;
@@ -229,7 +246,8 @@ public sealed partial class Binder
     }
 
     /// <summary>Binds the fallback of <c>on_refused</c>, which has to be what the call gives when the method does not refuse.</summary>
-    private IrExpression BindRefusalFallback(IrMethodCall call, Expression written, Scope scope, MethodContext context)
+    private IrExpression BindRefusalFallback(
+        IrMethodCall call, Expression written, bool standsOnItsOwn, Scope scope, MethodContext context)
     {
         if (call.Type is VoidType)
         {
@@ -238,7 +256,7 @@ public sealed partial class Binder
                 DiagnosticCodes.OnRefusedTypeMismatch,
                 $"'{call.Target.Name}' returns nothing, so there is no value for a refusal to fall back to.",
                 written.Span,
-                $"{Written(WaysToAnswer(call, context))} (spec 16.3).");
+                $"{Written(WaysToAnswer(call, standsOnItsOwn, context))} (spec 16.3).");
             return refused;
         }
 
@@ -272,7 +290,7 @@ public sealed partial class Binder
     /// pass the refusal on, rather than ending on an alternative that is not there.
     /// </para>
     /// </remarks>
-    private void ReportIfItCannotBePassedOn(IrMethodCall call, OnRefusedClause clause, MethodContext context)
+    private void ReportIfItCannotBePassedOn(IrMethodCall call, OnRefusedClause clause, bool standsOnItsOwn, MethodContext context)
     {
         var refusal = call.Target.Refusal!;
         var own = context.Method?.Refusal;
@@ -281,7 +299,7 @@ public sealed partial class Binder
             return;
         }
 
-        var instead = InsteadOfPassingItOn(call, own);
+        var instead = InsteadOfPassingItOn(call, standsOnItsOwn ? own : null);
         var orInstead = instead is null ? "" : $", or {instead}";
         var otherwise = instead is null ? "" : $". Otherwise {instead}";
         var (message, help) = (context.Method, own) switch
@@ -305,7 +323,10 @@ public sealed partial class Binder
     /// What a call whose refusal cannot be passed on may write instead, as help: <c>write 'on_refused' and a
     /// fallback, or 'on_refused fail', instead</c>, or null where nothing is left.
     /// </summary>
-    /// <param name="own">What the calling method refuses with, or null where it declares nothing or is a test.</param>
+    /// <param name="own">
+    /// What the calling method refuses with, or null where it declares nothing, is a test, or the call may not refuse
+    /// from where it is.
+    /// </param>
     /// <remarks>
     /// A value to refuse with only where the caller declares a refusal, since one that declares none is told to
     /// declare the callee's. A fallback only where the call gives a value, and <c>on_refused fail</c> only where

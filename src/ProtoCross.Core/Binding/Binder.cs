@@ -739,6 +739,25 @@ public sealed partial class Binder
         /// <summary>The repeated fields the <c>for</c> loops around the statement traverse, outermost first.</summary>
         public IReadOnlyList<Traversal> Traversing { get; init; } = [];
 
+        /// <summary>
+        /// The expression the statement being bound holds that stands on its own, as written, or null where it
+        /// holds none: a <c>var</c>'s initializer, a local's new value or a <c>return</c>'s value.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// The IR says which expression of a statement stands (<see cref="IrMutation.StandingExpressionOf"/>), but
+        /// only once the statement is bound. Help that offers a call a way to refuse is written while the call is
+        /// bound, before then, so the statement that binds the expression says so here. A call inside another
+        /// expression may not refuse from where it is (<c>PC0142</c>), and help that offered it one sent the
+        /// reader from that error to this one.
+        /// </para>
+        /// <para>
+        /// A call written as a statement of its own, or as the value of a <c>return</c> from a method that returns
+        /// nothing, stands wherever it is bound, and is bound as one that does (<see cref="BindStandingCall"/>).
+        /// </para>
+        /// </remarks>
+        public Expression? Standing { get; init; }
+
         /// <summary>Whether the statement is inside an arm of a <c>switch</c>, which a <c>break</c> may leave (spec 15.2).</summary>
         /// <remarks>
         /// A flag beside <see cref="LoopDepth"/> rather than folded into it, because <c>continue</c>

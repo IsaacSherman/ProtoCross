@@ -539,7 +539,7 @@ public sealed partial class Binder
     /// </para>
     /// </remarks>
     private IrExpression BindCallValue(InvocationExpression invocation, Scope scope, MethodContext context)
-        => AnswerRefusal(ValueOfCall(invocation, scope, context), null, scope, context);
+        => AnswerRefusal(ValueOfCall(invocation, scope, context), null, StandsOnItsOwn(invocation, context), scope, context);
 
     /// <summary>
     /// Binds a call for its value, refusing one to a method that returns nothing, before anything says what a
