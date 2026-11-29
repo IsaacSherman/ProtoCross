@@ -38,6 +38,23 @@ public sealed partial class Binder
     /// </remarks>
     private readonly Dictionary<MethodDeclaration, IrMethodSignature> _signatures =
         new(ReferenceEqualityComparer.Instance);
+
+    /// <summary>The method each call that was bound to one calls, by the call as written.</summary>
+    /// <remarks>
+    /// <para>
+    /// What a call changes is worked out from the syntax (<see cref="FactsEndedByCalling"/>), and the syntax does not
+    /// always say which method a name calls. <c>Entry.factory.check()</c> calls a factory's method, which changes
+    /// nothing, but its receiver is no place, and a name alone matched any <c>mut fn check</c> declared anywhere,
+    /// which ended every fact a loop's binding showed. The method the call was bound to says.
+    /// </para>
+    /// <para>
+    /// Keyed by node identity, as <see cref="_signatures"/> is. A call that bound to no method is not here, and is
+    /// judged by its name, as every call was before.
+    /// </para>
+    /// </remarks>
+    private readonly Dictionary<InvocationExpression, IrMethodSignature> _callTargets =
+        new(ReferenceEqualityComparer.Instance);
+
     /// <summary>Every name this binder resolved, in the order it happened to resolve them.</summary>
     /// <remarks>
     /// Published as <see cref="IrModule.References"/>, sorted, once binding is done. Collected here

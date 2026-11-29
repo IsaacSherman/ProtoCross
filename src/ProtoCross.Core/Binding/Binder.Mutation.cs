@@ -1072,6 +1072,13 @@ public sealed partial class Binder
 
     private IEnumerable<EndedFacts> FactsEndedByCalling(InvocationExpression invocation, Scope scope, MethodContext context)
     {
+        // The method the call was bound to says whether it changes anything, whatever else shares its name.
+        var target = _callTargets.GetValueOrDefault(invocation);
+        if (target is { IsMutating: false })
+        {
+            return [];
+        }
+
         switch (invocation.Callee)
         {
             case NameExpression name when context.ImplicitReceiver is { } receiver:
@@ -1097,11 +1104,12 @@ public sealed partial class Binder
                 // out of scope from here, and may be on the element another binding's guard tested. So
                 // an untraced call that could change anything ends what every binding showed, as an
                 // untraced assignment does: an append, which may write through a oneof member, or a
-                // call to any mut fn of that name.
+                // call to a mut fn, which is any of that name where the call bound to none.
                 if (traced is not { Message: { } message } trace)
                 {
                     return method == IrAppend.MethodName
                         || MapMethods.Named(method) is { } changes && MapMethods.Changes(changes)
+                        || target is { IsMutating: true }
                         || _methods.Any(entry => entry.Key.Method == method && entry.Value.IsMutating)
                             ? [EndedFacts.Untraced]
                             : [];

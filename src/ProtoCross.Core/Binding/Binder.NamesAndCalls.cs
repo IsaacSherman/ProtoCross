@@ -757,6 +757,7 @@ public sealed partial class Binder
     {
         var methodName = signature.Name;
         Use(signature.Id, methodNameSpan);
+        _callTargets[invocation] = signature;
 
         // Reported and then bound as the call it is. The call is well formed and resolves; what is
         // wrong is only where its target is generated, and binding it for what it is keeps a
