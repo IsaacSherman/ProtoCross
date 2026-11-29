@@ -252,7 +252,9 @@ public sealed partial class CSharpBackend : ITestProjectScaffold
         using var methodScope = writer.Block(
             $"{access} static {returnType} {methodName}({string.Join(", ", parameters)})");
 
-        var body = new Body(placement with { Built = BuiltNamesIn(method, taken) }, IrMutation.ChangesAMessage(method))
+        var body = new Body(
+            placement with { Built = BuiltNamesIn(method, taken), DeclaresUnderscore = taken.Contains("_") },
+            IrMutation.ChangesAMessage(method))
         {
             Taken = taken,
             Outs = outs,

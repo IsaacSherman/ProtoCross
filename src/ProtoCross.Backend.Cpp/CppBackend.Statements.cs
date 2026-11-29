@@ -35,32 +35,40 @@ public sealed partial class CppBackend
                 break;
             }
 
-            // A call that passes a refusal on is tested before the statement it stands in does anything.
+            // A call that refuses in turn is tested before the statement it stands in does anything.
             case IrVariableDeclaration { Initializer: IrRefusableCall { OnRefused: RefusalBehavior.Refuse } passed } declaration:
             {
                 var local = Escape(declaration.Local.Name);
                 writer.WriteLine($"{TypeName(declaration.Local.Type)} {local}{{}};");
-                EmitPassedOn(writer, passed, local, placement);
+                EmitRefusingInTurn(writer, passed, local, placement);
                 break;
             }
 
             case IrAssignment { Value: IrRefusableCall { OnRefused: RefusalBehavior.Refuse } passed } assignment:
-                EmitPassedOnInto(writer, passed, Expression(assignment.Target, placement), statement, placement);
+                EmitRefusingInTurnInto(writer, passed, Expression(assignment.Target, placement), statement, placement);
                 break;
 
             case IrExpressionStatement { Expression: IrRefusableCall { OnRefused: RefusalBehavior.Refuse } passed }
                 when passed.Call.Type is VoidType:
-                EmitPassedOn(writer, passed, null, placement);
+                EmitRefusingInTurn(writer, passed, null, placement);
                 break;
 
             case IrExpressionStatement { Expression: IrRefusableCall { OnRefused: RefusalBehavior.Refuse } passed }:
-                EmitPassedOnInto(writer, passed, null, statement, placement);
+                EmitRefusingInTurnInto(writer, passed, null, statement, placement);
                 break;
 
             // Both methods give what they built and refused through references of one type, so the call is handed this one's.
-            case IrReturn { Value: IrRefusableCall { OnRefused: RefusalBehavior.Refuse } passed }
+            case IrReturn { Value: IrRefusableCall { OnRefused: RefusalBehavior.Refuse, Fallback: null } passed }
                 when placement.Outs is { Result: { } result } outs:
                 writer.WriteLine($"return {EmitCall(passed.Call, placement, result, outs.Refusal)};");
+                break;
+
+            // The call builds into this method's result as one that passes its refusal on does, but only says it built
+            // once it is known not to have refused, since the clause's value takes the place of its refusal.
+            case IrReturn { Value: IrRefusableCall { OnRefused: RefusalBehavior.Refuse } replaced }
+                when placement.Outs is { Result: { } result }:
+                EmitRefusingInTurn(writer, replaced, result, placement);
+                writer.WriteLine("return true;");
                 break;
 
             case IrReturn returned when placement.Outs is { } outs:

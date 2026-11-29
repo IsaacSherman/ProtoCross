@@ -456,8 +456,8 @@ public sealed record OnRefusedExpression(InvocationExpression Call, OnRefusedCla
 
 /// <summary>
 /// The <c>on_refused</c> clause of a call: a value to use when the method refuses, <c>fail</c>, which
-/// terminates deterministically, or <c>refuse</c>, which ends the calling method with the same refusal
-/// (spec 16.3).
+/// terminates deterministically, or <c>refuse</c>, which ends the calling method with the same refusal or with
+/// the value written after it (spec 16.3).
 /// </summary>
 /// <param name="Fallback">The replacement value, or null when the clause is <c>fail</c> or <c>refuse</c>.</param>
 public sealed record OnRefusedClause(Expression? Fallback, SourceSpan Span) : SyntaxNode(Span)
@@ -471,9 +471,10 @@ public sealed record OnRefusedClause(Expression? Fallback, SourceSpan Span) : Sy
     /// method's own, or null where the clause has none (spec 16.3.1).
     /// </summary>
     /// <remarks>
-    /// A list's try methods refuse with no type of their own, so nothing could be passed on from one, and the
-    /// caller names what it refuses with instead, as <c>on_missing refuse value</c> does. Init-only, as
-    /// <see cref="PassesItOn"/> is; a clause with a refusal does not pass one on.
+    /// After a call to a method a source declares, the value takes the place of the method's refusal. A list's try
+    /// methods refuse with no type of their own, so nothing could be passed on from one, and the caller names what
+    /// it refuses with, as <c>on_missing refuse value</c> does. Init-only, as <see cref="PassesItOn"/> is; a clause
+    /// with a refusal does not pass one on.
     /// </remarks>
     public Expression? Refusal { get; init; }
 

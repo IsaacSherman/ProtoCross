@@ -974,6 +974,29 @@ public sealed partial class Binder
         return context with { Present = Without(context.Present, [.. ended.Select(end => end with { Cause = cause })]) };
     }
 
+    /// <summary>
+    /// <paramref name="context"/> as it stands once <paramref name="invocation"/> has returned, which is where what
+    /// its <c>on_refused</c> clause gives or refuses with is evaluated.
+    /// </summary>
+    /// <remarks>
+    /// A <c>mut fn</c> may change its receiver and then refuse, and the change stands (spec 16.3.1), so a guard before
+    /// the call says nothing about what the clause reads: <c>settle() on_refused refuse pending.cents</c> reads a
+    /// <c>pending</c> the call may have unset, and <c>empty() on_refused items[0]</c> a list it may have emptied.
+    /// Ending those facts only after the statement, with everything else it changes, let both reads through, as it
+    /// let an assignment's value read what reaching its target unset (<see cref="AfterReaching"/>).
+    /// </remarks>
+    private MethodContext AfterCalling(InvocationExpression invocation, Scope scope, MethodContext context)
+    {
+        if (context.Present.Count == 0)
+        {
+            return context;
+        }
+
+        var cause = ChangeAt(invocation);
+        var ended = FactsEndedByCalling(invocation, scope, context).Select(end => end with { Cause = cause });
+        return context with { Present = Without(context.Present, [.. ended]) };
+    }
+
     private IEnumerable<EndedFacts> FactsEndedBy(SyntaxNode node, Scope scope, MethodContext context) => node switch
     {
         AssignmentStatement assignment => FactsEndedByAssigning(assignment.Target, scope, context),

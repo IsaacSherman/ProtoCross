@@ -1185,8 +1185,10 @@ public enum RefusalBehavior
     Fail,
 
     /// <summary>
-    /// End the calling method with the same refusal, <c>on_refused refuse</c>. Only a method that may refuse
-    /// with the same type can, and only from where a call stands on its own, which the binder says.
+    /// End the calling method with a refusal, only from where a call stands on its own, which the binder says:
+    /// the same refusal, <c>on_refused refuse</c>, which only a method that refuses with the same type can pass
+    /// on, or a value of the calling method's own type in its place, <c>on_refused refuse value</c>, which is the
+    /// node's <see cref="IrRefusableCall.Fallback"/> (spec 16.3.1).
     /// </summary>
     Refuse,
 
@@ -1203,8 +1205,10 @@ public enum RefusalBehavior
 /// <c>Invoice.factory.create(options) on_refused fail</c> (spec 16.3).
 /// </summary>
 /// <param name="Fallback">
-/// The value a refusal gives. Non-null exactly when <paramref name="OnRefused"/> is
-/// <see cref="RefusalBehavior.Fallback"/>, and evaluated only when the method refuses.
+/// The value a refusal gives, where <paramref name="OnRefused"/> is <see cref="RefusalBehavior.Fallback"/>, or
+/// the value the calling method refuses with in place of the call's refusal, where it is
+/// <see cref="RefusalBehavior.Refuse"/> and the clause wrote one. Null otherwise, and evaluated only when the
+/// method refuses.
 /// </param>
 /// <remarks>
 /// <para>
@@ -1216,8 +1220,13 @@ public enum RefusalBehavior
 /// call inside it, as it finds one inside <see cref="IrValuelessCall"/>.
 /// </para>
 /// <para>
-/// Its value is the call's: the message built, or the fallback, which has the same type. A refusal passed
-/// on with <see cref="RefusalBehavior.Refuse"/> never gives a value at all, since the calling method ends.
+/// Its value is the call's: the message built, or the fallback, which has the same type. A refusal answered
+/// with <see cref="RefusalBehavior.Refuse"/> never gives a value at all, since the calling method ends.
+/// </para>
+/// <para>
+/// A value to refuse with is held in <paramref name="Fallback"/> rather than a member of its own, as an
+/// <see cref="IrElementLookup"/>'s and an <see cref="IrMapLookup"/>'s is: each is evaluated only where the call
+/// gives nothing, and whatever walks the tree finds it there.
 /// </para>
 /// </remarks>
 public sealed record IrRefusableCall(

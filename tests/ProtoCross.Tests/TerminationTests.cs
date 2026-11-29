@@ -257,18 +257,19 @@ public partial class TerminationTests
             diagnostic.Help);
     }
 
-    /// <summary>Where nothing but passing the refusal on is left, the help says so rather than offering nothing.</summary>
+    /// <summary>
+    /// Where nothing but refusing in turn is left, the help says so rather than offering nothing: with a value of the
+    /// method's own type, since it refuses with another than the call's.
+    /// </summary>
     [Fact]
-    public void AVoidCallInAMethodRefusingWithAnotherTypeIsToldToRefuseWithItsType()
+    public void AVoidCallInAMethodRefusingWithAnotherTypeIsToldToRefuseWithItsOwn()
     {
         var diagnostic = TheOnly(
             Compile("extend Meter {\n    fn f() -> int64 refuses string {\n        check() on_refused fail;\n        return 1;\n    }\n\n"
                 + "    fn check() refuses Refusal {\n        return;\n    }\n}\n"),
             DiagnosticCodes.TerminationForbidden);
 
-        Assert.Equal(
-            "Write 'on_refused refuse', with 'f' refusing with 'acme.meters.Refusal' rather than 'string' (spec 10.4, 16.3).",
-            diagnostic.Help);
+        Assert.Equal("Write 'on_refused refuse' and a 'string' to refuse with (spec 10.4, 16.3).", diagnostic.Help);
     }
 
     /// <summary>A closed enum's default ends the program unseen, so where termination is forbidden it is refused in place of the warning.</summary>

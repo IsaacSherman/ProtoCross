@@ -143,13 +143,4 @@ public partial class RepeatedIndexingTests
                 "    fn f() -> int32 refuses BoundsRefusal {\n"
                 + "        return 1 + counts.try_get_index(0) on_refused refuse new BoundsRefusal { index: 0 };\n    }"),
             DiagnosticCodes.RefusalInsideAnExpression.Code);
-
-    /// <summary>A method's own refusal is passed on as it is; a value after <c>refuse</c> follows only a try method.</summary>
-    [Fact]
-    public void AMethodsRefusalIsNotReplaced()
-        => TheOnly(
-            Compile(
-                "    fn g() -> int32 refuses BoundsRefusal { return 0; }\n"
-                + "    fn f() -> int32 refuses BoundsRefusal { return g() on_refused refuse new BoundsRefusal { index: 1 }; }"),
-            DiagnosticCodes.RefusalCannotBeReplaced.Code);
 }

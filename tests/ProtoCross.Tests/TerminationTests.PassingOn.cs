@@ -9,7 +9,9 @@ public partial class TerminationTests
     // ------- passing a refusal on
     //
     // 'on_refused refuse' with no refusal of the callee's type to pass on as is PC0141, whose help offers the
-    // clauses that answer a refusal instead. Where termination is forbidden, 'on_refused fail' is not one of them.
+    // clauses that answer a refusal instead: refusing with a value of the caller's own where it declares a
+    // refusal, and a fallback where the call gives a value. Where termination is forbidden, 'on_refused fail' is
+    // not one of them.
 
     /// <summary><see cref="InMeter"/>'s method, beside one that may refuse and returns nothing.</summary>
     private static string WithCheck(string statements, string refusal)
@@ -24,8 +26,8 @@ public partial class TerminationTests
     [InlineData(
         "return may_refuse() on_refused refuse;",
         " refuses string",
-        "A refusal is passed on as it is, so the two have to refuse with one type. Otherwise write 'on_refused' and a "
-        + "fallback instead (spec 16.3).")]
+        "A refusal is passed on as it is, so the two have to refuse with one type. Otherwise write 'on_refused refuse' "
+        + "and a 'string' to refuse with, or 'on_refused' and a fallback, instead (spec 16.3).")]
     [InlineData(
         "check() on_refused refuse;\n        return 1;",
         "",
@@ -33,7 +35,8 @@ public partial class TerminationTests
     [InlineData(
         "check() on_refused refuse;\n        return 1;",
         " refuses string",
-        "A refusal is passed on as it is, so the two have to refuse with one type (spec 16.3).")]
+        "A refusal is passed on as it is, so the two have to refuse with one type. Otherwise write 'on_refused refuse' "
+        + "and a 'string' to refuse with instead (spec 16.3).")]
     public void ARefusalThatCannotBePassedOnIsNotToldToFail(string statements, string refusal, string help)
         => Assert.Equal(help, TheOnly(Compile(WithCheck(statements, refusal)), DiagnosticCodes.RefusalCannotBePassedOn).Help);
 

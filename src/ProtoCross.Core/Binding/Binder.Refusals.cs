@@ -21,8 +21,9 @@ namespace ProtoCross.Binding;
 /// </para>
 /// <para>
 /// A division, a conversion to an enum and a map lookup may refuse where they would otherwise end the program:
-/// <c>on_zero refuse value</c>, <c>on_unknown refuse value</c>, <c>on_missing refuse value</c>. So may a call,
-/// <c>on_refused refuse</c>. Each ends the method, so each stands on its own
+/// <c>on_zero refuse value</c>, <c>on_unknown refuse value</c>, <c>on_missing refuse value</c>. So may a call:
+/// <c>on_refused refuse</c> passes its refusal on as it is, and <c>on_refused refuse value</c> refuses with a value
+/// of the caller's own in its place. Each ends the method, so each stands on its own
 /// (<see cref="ReportRefusalsInsideExpressions"/>).
 /// </para>
 /// </remarks>
@@ -168,12 +169,12 @@ public sealed partial class Binder
             return new IrRefusableCall(call, RefusalBehavior.Refuse, null, handled.Span);
         }
 
+        // What the clause evaluates, it evaluates after the call, so it sees only what the call left shown.
+        var afterTheCall = AfterCalling(handled.Call, scope, context);
         if (clause.Refusal is { } replacement)
         {
-            return new IrRefusableCall(call, RefusalBehavior.Unstated, null, handled.Span)
-            {
-                Refused = [ReportReplacedRefusal(call, replacement, scope, context)],
-            };
+            return new IrRefusableCall(
+                call, RefusalBehavior.Refuse, BindRefusal(replacement, clause.Span, scope, afterTheCall), handled.Span);
         }
 
         if (clause.Fallback is not { } written)
@@ -182,43 +183,21 @@ public sealed partial class Binder
             return new IrRefusableCall(call, RefusalBehavior.Fail, null, handled.Span);
         }
 
-        return new IrRefusableCall(call, RefusalBehavior.Fallback, BindRefusalFallback(call, written, scope, context), handled.Span);
-    }
-
-    /// <summary>
-    /// Reports <c>on_refused refuse value</c> after a call to a method a source declares (<c>PC0151</c>), and gives the
-    /// value bound, which the call keeps as a part it refused.
-    /// </summary>
-    /// <remarks>
-    /// <para>
-    /// The value form refuses with a value of the caller's own, which a list's try method needs, since it refuses with
-    /// none (spec 14.1). A method a source declares refuses with a value, which is passed on as it is: replacing it
-    /// would be translating one refusal into another, which is not decided for 1.0 (spec 30). The help offers what a
-    /// call can write instead.
-    /// </para>
-    /// <para>
-    /// The value is kept rather than dropped so that an editor's request inside it, a hover on a count or a completion
-    /// after a dot, finds what it asks about (<see cref="IrNode.Refused"/>).
-    /// </para>
-    /// </remarks>
-    private IrExpression ReportReplacedRefusal(IrMethodCall call, Expression replacement, Scope scope, MethodContext context)
-    {
-        var value = BindRefused(replacement, scope, context);
-        _diagnostics.Report(
-            DiagnosticCodes.RefusalCannotBeReplaced,
-            $"'{call.Target.Name}' refuses with a '{call.Target.Refusal!.DisplayName}' of its own, which is passed on as it "
-            + "is rather than replaced.",
-            replacement.Span,
-            $"{Written(WaysToAnswer(call, context))}. A refusal with a value of the caller's own follows only a list's try "
-            + "method, which has none to pass on (spec 16.3.1).");
-        return value;
+        return new IrRefusableCall(
+            call, RefusalBehavior.Fallback, BindRefusalFallback(call, written, scope, afterTheCall), handled.Span);
     }
 
     /// <summary>The ways a call to <paramref name="call"/>'s method may answer a refusal from where it is, as help to write one.</summary>
     /// <remarks>
+    /// <para>
+    /// A method that refuses with the callee's type is offered passing the refusal on, and one that refuses with
+    /// another type is offered refusing with a value of its own in its place, <c>on_refused refuse value</c>.
+    /// </para>
+    /// <para>
     /// Where the project forbids ending the program, <c>on_refused fail</c> is not one of them, and a method that
     /// could pass the refusal on if it declared one is told so: a call that gives nothing has no fallback, and
-    /// passing the refusal on is then the only answer left.
+    /// refusing in turn is then the only answer left.
+    /// </para>
     /// </remarks>
     private List<string> WaysToAnswer(IrMethodCall call, MethodContext context)
     {
@@ -237,13 +216,12 @@ public sealed partial class Binder
                 ways.Add("'on_refused refuse' to refuse with it in turn");
                 break;
 
-            case { Refusal: null } method when TerminationIsForbidden:
-                ways.Add($"'on_refused refuse', declaring that '{method.Name}' refuses with '{refusal.DisplayName}'");
+            case { Refusal: { } own } when own is not ErrorType:
+                ways.Add($"'on_refused refuse' and a '{own.DisplayName}' to refuse with");
                 break;
 
-            // A call that gives nothing has no fallback, so with fail forbidden only passing it on is left.
-            case { Refusal: { } own } method when TerminationIsForbidden && ways.Count == 0:
-                ways.Add($"'on_refused refuse', with '{method.Name}' refusing with '{refusal.DisplayName}' rather than '{own.DisplayName}'");
+            case { Refusal: null } method when TerminationIsForbidden:
+                ways.Add($"'on_refused refuse', declaring that '{method.Name}' refuses with '{refusal.DisplayName}'");
                 break;
         }
 
@@ -285,8 +263,9 @@ public sealed partial class Binder
     /// </summary>
     /// <remarks>
     /// <para>
-    /// A refusal is passed on as it is, so the two methods have to refuse with one type. Turning one refusal
-    /// into another needs a value to refuse with, which this clause has nowhere to write.
+    /// A refusal is passed on as it is, so the two methods have to refuse with one type. Refusing with another
+    /// type needs a value to refuse with, written after the word, <c>on_refused refuse value</c>, which the help
+    /// offers a method that declares a refusal of its own.
     /// </para>
     /// <para>
     /// Where no other clause is left to offer (<see cref="InsteadOfPassingItOn"/>), the help says only how to
@@ -302,7 +281,7 @@ public sealed partial class Binder
             return;
         }
 
-        var instead = InsteadOfPassingItOn(call);
+        var instead = InsteadOfPassingItOn(call, own);
         var orInstead = instead is null ? "" : $", or {instead}";
         var otherwise = instead is null ? "" : $". Otherwise {instead}";
         var (message, help) = (context.Method, own) switch
@@ -326,13 +305,21 @@ public sealed partial class Binder
     /// What a call whose refusal cannot be passed on may write instead, as help: <c>write 'on_refused' and a
     /// fallback, or 'on_refused fail', instead</c>, or null where nothing is left.
     /// </summary>
+    /// <param name="own">What the calling method refuses with, or null where it declares nothing or is a test.</param>
     /// <remarks>
-    /// A fallback only where the call gives a value, and <c>on_refused fail</c> only where the project allows
-    /// ending the program: offered where it is forbidden, writing it would trade this error for <c>PC0144</c>.
+    /// A value to refuse with only where the caller declares a refusal, since one that declares none is told to
+    /// declare the callee's. A fallback only where the call gives a value, and <c>on_refused fail</c> only where
+    /// the project allows ending the program: offered where it is forbidden, writing it would trade this error for
+    /// <c>PC0144</c>.
     /// </remarks>
-    private string? InsteadOfPassingItOn(IrMethodCall call)
+    private string? InsteadOfPassingItOn(IrMethodCall call, PlType? own)
     {
-        List<string> clauses = call.Type is VoidType ? [] : ["'on_refused' and a fallback"];
+        List<string> clauses = own is null ? [] : [$"'on_refused refuse' and a '{own.DisplayName}' to refuse with"];
+        if (call.Type is not VoidType)
+        {
+            clauses.Add("'on_refused' and a fallback");
+        }
+
         if (!TerminationIsForbidden)
         {
             clauses.Add("'on_refused fail'");
@@ -401,8 +388,11 @@ public sealed partial class Binder
         const string Standing = "a 'var' initializer, a local's new value or a 'return' value";
         return node switch
         {
-            IrRefusableCall { OnRefused: RefusalBehavior.Refuse } refusable => (
+            IrRefusableCall { OnRefused: RefusalBehavior.Refuse, Fallback: null } refusable => (
                 $"A refusal from '{refusable.Call.Target.Name}' is passed on only from a call that stands on its own.",
+                $"Call it as a statement, {Standing}"),
+            IrRefusableCall { OnRefused: RefusalBehavior.Refuse } => (
+                "'on_refused refuse' refuses only from a call that stands on its own.",
                 $"Call it as a statement, {Standing}"),
             _ when IrRefusals.ClauseRefusalOf(node) is null => null,
             IrIntegerDivision => ("'on_zero refuse' refuses only from a division that stands on its own.", $"Divide as {Standing}"),

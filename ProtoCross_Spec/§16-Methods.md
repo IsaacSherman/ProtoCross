@@ -182,6 +182,10 @@ extend Order {
     fn unit_cents() -> int64 refuses InvoiceRefusal {
         return total_cents / line_count on_zero refuse new InvoiceRefusal { reason: RefusalReason.NO_LINES };
     }
+
+    fn quote() -> Invoice refuses string {
+        return Invoice.factory.create(options()) on_refused refuse "no invoice for this order";
+    }
 }
 ```
 
@@ -218,10 +222,13 @@ Normative Requirements:
     error naming the method as the language does, `acme.Invoice.factory.create refused`
     ([10.2.1](./§10-Numeric%20Semantics.md#1021-the-on_zero-clause)).
   - `on_refused refuse` ends the calling method with the same refusal. A refusal is passed on as it is,
-    so the caller must refuse with the same type (`PC0141`). It is not replaced: a value after
-    `on_refused refuse` on a call to a method a source declares is `PC0151`
-    ([30.16.4](./§30-Unresolved%20Questions%20Index.md#30164-replacing-a-methods-refusal)). Only a list's try method, which refuses with no
-    value of its own, takes one ([14.1](./§14-Repeated%20Fields%20and%20Collections.md#141-supported-operations)).
+    so the caller must refuse with the same type (`PC0141`).
+  - `on_refused refuse value` ends the calling method with `value` in place of the refusal the call
+    gave, which is discarded: no value holds a refusal, so `value` cannot read it. The value is bound as
+    `refuse value` is: only in a method that declares a refusal (`PC0136`), and with a value of the type
+    it declares (`PC0137`), which need not be the type the call refuses with. It is evaluated only where
+    the method refused, after the call. A list's try method, which refuses with no value of its own,
+    takes only this form ([14.1](./§14-Repeated%20Fields%20and%20Collections.md#141-supported-operations)).
 - **A refusal ends the method only from an operation that stands on its own**: a call as a statement,
   and a call, a division, a conversion or a lookup as a `var` initializer, a local's new value or a
   `return` value. These are the places a mutating call may stand ([18](./§18-Mutability.md#18-mutability)), because the method ends there
@@ -247,7 +254,8 @@ refusal by itself: a refusal's type is the author's, and only the author can say
 
 Open Questions:
 
-- [Replacing a method's refusal](./§30-Unresolved%20Questions%20Index.md#30164-replacing-a-methods-refusal), post-1.0
+- ~~[Replacing a method's refusal](./§30-Unresolved%20Questions%20Index.md#30164-replacing-a-methods-refusal)~~
+  Decided: `on_refused refuse value`, with a value of the caller's own type.
 
 ### 16.4 Helpers
 

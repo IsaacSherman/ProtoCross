@@ -295,9 +295,9 @@ public sealed partial class CSharpBackend
 
                 // The call is expected not to return, so its result is deliberately unused. A refusal is a return.
                 writer.WriteLine(
-                    test.Target.CanRefuse ? $"_ = {Invocation(test, tested, DiscardedOuts(test.Target))};"
+                    test.Target.CanRefuse ? tested.Discarding(Invocation(test, tested, DiscardedOuts(test.Target, tested)))
                     : test.Target.ReturnType is VoidType ? $"{Invocation(test, tested)};"
-                    : $"_ = {Invocation(test, tested)};");
+                    : tested.Discarding(Invocation(test, tested)));
                 writer.WriteLine("break;");
 
                 writer.Unindent();
@@ -357,7 +357,7 @@ public sealed partial class CSharpBackend
 
         if (test.Expectation is IrTestRefusalExpectation)
         {
-            var outs = test.Target.ReturnType is VoidType ? [$"out var {actual}"] : new[] { "out _", $"out var {actual}" };
+            var outs = test.Target.ReturnType is VoidType ? [$"out var {actual}"] : new[] { placement.DiscardedOut, $"out var {actual}" };
             writer.WriteLine($"ExpectRefused({Invocation(test, placement, outs)}, {identity});");
         }
         else

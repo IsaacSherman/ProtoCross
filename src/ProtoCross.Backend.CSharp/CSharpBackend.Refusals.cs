@@ -15,8 +15,8 @@ namespace ProtoCross.Backend.CSharp;
 /// A call written for its value tests what the method returned in a conditional, with the result in an
 /// <c>out var</c> the method gives out (<see cref="Placement.Built"/>): <c>(Create(o, out var built, out _) ?
 /// built : fallback)</c>. The fallback is evaluated only where the method refused, as the language orders it.
-/// A call that passes a refusal on stands on its own (spec 16.3), so its statement tests it before anything
-/// else, and leaves the method with the same refusal.
+/// A call that refuses in turn stands on its own (spec 16.3), so its statement tests it before anything else,
+/// and leaves the method with the same refusal, or with the clause's value in its place.
 /// </para>
 /// <para>
 /// A division, a conversion to an enum or a lookup whose clause refuses stands on its own too, and is tested the
@@ -30,14 +30,14 @@ public sealed partial class CSharpBackend
     private static string EmitRefusableCall(IrRefusableCall refusable, Placement placement, string receiverName)
     {
         var built = placement.Built[refusable];
-        var call = EmitCall(refusable.Call, placement, receiverName, $"out var {built}", "out _");
+        var call = EmitCall(refusable.Call, placement, receiverName, $"out var {built}", placement.DiscardedOut);
         var otherwise = refusable.OnRefused switch
         {
             RefusalBehavior.Fallback => Returned(refusable.Fallback!, placement, localsAreCopies: false, receiverName),
             RefusalBehavior.Fail
                 => $"{CSharpRuntime.RefusalsTypeName}.Fail<{TypeName(refusable.Type)}>({FormatString(refusable.Call.Target.QualifiedName)})",
             _ => throw new ArgumentOutOfRangeException(
-                nameof(refusable), refusable.OnRefused, "A refusal passed on or left unanswered is never a value a backend writes."),
+                nameof(refusable), refusable.OnRefused, "A refusal answered in turn or left unanswered is never a value a backend writes."),
         };
 
         return $"({call} ? {built} : {otherwise})";
@@ -48,43 +48,68 @@ public sealed partial class CSharpBackend
     {
         if (refusable.OnRefused is RefusalBehavior.Refuse)
         {
-            EmitPassedOn(writer, refusable, body, keptIn: null);
+            EmitRefusingInTurn(writer, refusable, body, built: body.Placement.DiscardedOut);
             return;
         }
 
         var placement = body.Placement;
-        using var refused = writer.Block($"if (!{EmitCall(refusable.Call, placement, ReceiverName, DiscardedOuts(refusable.Call.Target))})");
+        using var refused = writer.Block($"if (!{EmitCall(refusable.Call, placement, ReceiverName, DiscardedOuts(refusable.Call.Target, placement))})");
         writer.WriteLine(refusable.OnRefused switch
         {
             RefusalBehavior.Fail => $"{CSharpRuntime.RefusalsTypeName}.Fail({FormatString(refusable.Call.Target.QualifiedName)});",
 
             // Evaluated for what it does, as the language evaluates it where the method refused.
-            RefusalBehavior.Fallback => $"_ = {Expression(refusable.Fallback!, placement)};",
+            RefusalBehavior.Fallback => placement.Discarding(Expression(refusable.Fallback!, placement)),
             _ => throw new ArgumentOutOfRangeException(
                 nameof(refusable), refusable.OnRefused, "A refusal left unanswered never reaches a backend."),
         });
     }
 
     /// <summary>
-    /// Tests a call that passes its method's refusal on, and leaves the method being written with it where it
-    /// refused, before anything after it runs (spec 16.3).
+    /// Tests a call whose clause refuses in turn, and leaves the method being written with a refusal where it
+    /// refused, before anything after it runs (spec 16.3): the call's own, passed on, or the clause's value in its
+    /// place.
     /// </summary>
-    /// <param name="keptIn">The local the statement keeps what the call built in, or null where it does not use it.</param>
+    /// <param name="built">
+    /// The <c>out</c> argument what the call builds goes to: a local the statement then reads, the method's own
+    /// result, or a discard. A call to a method that returns nothing is handed none.
+    /// </param>
     /// <remarks>
-    /// The refusal goes straight into the method's own <c>out</c> parameter, which the method being called sets as
-    /// it refuses, so nothing copies it from one to the other.
+    /// A refusal passed on goes straight into the method's own <c>out</c> parameter, which the method being called
+    /// sets as it refuses, so nothing copies it from one to the other (<see cref="RefusalOut"/>).
     /// </remarks>
-    private static void EmitPassedOn(SourceWriter writer, IrRefusableCall refusable, Body body, string? keptIn)
+    private static void EmitRefusingInTurn(SourceWriter writer, IrRefusableCall refusable, Body body, string built)
     {
-        var outs = body.Outs!;
-        string[] passed = refusable.Call.Type is VoidType
-            ? [$"out {outs.Refusal}"]
-            : [keptIn is null ? "out _" : $"out var {keptIn}", $"out {outs.Refusal}"];
+        var refusal = RefusalOut(refusable, body);
+        string[] handed = refusable.Call.Type is VoidType ? [refusal] : [built, refusal];
 
-        using (writer.Block($"if (!{EmitCall(refusable.Call, body.Placement, ReceiverName, passed)})"))
+        using (writer.Block($"if (!{EmitCall(refusable.Call, body.Placement, ReceiverName, handed)})"))
         {
-            EmitLeaving(writer, outs);
+            EmitLeavingInTurn(writer, refusable, body);
         }
+    }
+
+    /// <summary>
+    /// The <c>out</c> argument a call to a method that may refuse is handed for its refusal: the method being
+    /// written's own parameter where the clause passes the refusal on, and a discard everywhere else.
+    /// </summary>
+    private static string RefusalOut(IrRefusableCall refusable, Body body)
+        => refusable is { OnRefused: RefusalBehavior.Refuse, Fallback: null } ? $"out {body.Outs!.Refusal}" : body.Placement.DiscardedOut;
+
+    /// <summary>
+    /// Leaves the method being written where a call whose clause refuses in turn refused: with the refusal the call
+    /// put in the method's parameter, or with the value the clause refuses with in its place.
+    /// </summary>
+    /// <remarks>The clause's value is evaluated only here, after the call refused, as the language orders it.</remarks>
+    private static void EmitLeavingInTurn(SourceWriter writer, IrRefusableCall refusable, Body body)
+    {
+        if (refusable.Fallback is { } replacement)
+        {
+            EmitRefused(writer, replacement, body.Outs!, body.Placement, body.CopiesIntoLocals);
+            return;
+        }
+
+        EmitLeaving(writer, body.Outs!);
     }
 
     /// <summary>The value <paramref name="refusable"/> built, held in its local, as a local stores it.</summary>
@@ -185,5 +210,6 @@ public sealed partial class CSharpBackend
     }
 
     /// <summary>The <c>out</c> arguments of a call to <paramref name="method"/> whose result and refusal are both unused.</summary>
-    private static string[] DiscardedOuts(IrMethodSignature method) => method.ReturnType is VoidType ? ["out _"] : ["out _", "out _"];
+    private static string[] DiscardedOuts(IrMethodSignature method, Placement placement)
+        => method.ReturnType is VoidType ? [placement.DiscardedOut] : [placement.DiscardedOut, placement.DiscardedOut];
 }
