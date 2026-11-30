@@ -370,7 +370,8 @@ public sealed partial class CSharpBackend
     /// </para>
     /// <para>
     /// The answer is written as the statement's own would be: a refusal passed on into the method's own
-    /// parameter, <c>fail</c> through the runtime, and a fallback in place of what the method built.
+    /// parameter, or the clause's value in its place, <c>fail</c> through the runtime, and a fallback in place of
+    /// what the method built.
     /// </para>
     /// </remarks>
     private static void EmitRefusableChangeThroughACopy(SourceWriter writer, IrStatement statement, IrRefusableCall refusable, Body body)
@@ -384,7 +385,7 @@ public sealed partial class CSharpBackend
         string[] outs =
         [
             .. built is null ? [] : new[] { $"out var {built}" },
-            refusable.OnRefused is RefusalBehavior.Refuse ? $"out {body.Outs!.Refusal}" : "out _",
+            RefusalOut(refusable, body),
         ];
 
         if (statement is IrVariableDeclaration declared)
@@ -402,7 +403,7 @@ public sealed partial class CSharpBackend
             case RefusalBehavior.Refuse:
             {
                 using var leaving = writer.Block($"if ({refused})");
-                EmitLeaving(writer, body.Outs!);
+                EmitLeavingInTurn(writer, refusable, body);
                 break;
             }
 
@@ -418,7 +419,7 @@ public sealed partial class CSharpBackend
             case RefusalBehavior.Fallback when built is null || statement is IrExpressionStatement:
             {
                 using var falling = writer.Block($"if ({refused})");
-                writer.WriteLine($"_ = {Expression(refusable.Fallback!, placement)};");
+                writer.WriteLine(placement.Discarding(Expression(refusable.Fallback!, placement)));
                 break;
             }
         }
@@ -459,7 +460,7 @@ public sealed partial class CSharpBackend
     /// <summary>
     /// A local generated code declares, standing in the IR for the value it holds, so what reads it is
     /// written by the same code as every other value: the receiver <see cref="EmitChangeThroughACopy"/>
-    /// copies, or what a call that passes a refusal on built (<see cref="EmitPassedOn"/>).
+    /// copies, or what a call that refuses in turn built (<see cref="EmitRefusingInTurn"/>).
     /// </summary>
     private sealed record HeldCopy(string Name, PlType Type) : IrExpression(Type, default);
 }

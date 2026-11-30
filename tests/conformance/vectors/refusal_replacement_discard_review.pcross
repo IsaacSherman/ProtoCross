@@ -1,0 +1,75 @@
+// Review regressions for methods that declare a name '_' of their own (spec 16.3.1, 24.1). C# reads a bare '_'
+// as that name wherever one is in scope, so what a call builds or refuses that nothing reads, and a fallback
+// evaluated for what it does, must not be written to one: each would overwrite the parameter, and a refusal
+// replaced by the parameter would be replaced by the call's own refusal instead.
+
+import proto "refusal_replacement_discard_review.proto";
+
+extend google.protobuf.Int64Value {
+    // Raises the value, and refuses with it where that takes it past the limit.
+    mut fn tick_within(limit: int64) -> int64 refuses int64 {
+        value += 1;
+        if value > limit {
+            refuse value;
+        }
+
+        return value;
+    }
+}
+
+extend RefusalDiscardReview {
+    fn read_or_refuse(accept: bool) -> int64 refuses int64 {
+        if not accept {
+            refuse 91;
+        }
+
+        return 44;
+    }
+
+    fn replace_on_return(_: int64) -> int64 refuses int64 {
+        return read_or_refuse(false) on_refused refuse _;
+    }
+
+    fn discard_in_statement(_: int64) -> int64 refuses int64 {
+        read_or_refuse(true) on_refused refuse 100;
+        return _;
+    }
+
+    fn fallback_in_statement(_: int64) -> int64 {
+        read_or_refuse(false) on_refused 5;
+        return _;
+    }
+
+    mut fn fallback_through_a_copy(_: int64) -> int64 {
+        if not has spare {
+            return -1;
+        }
+
+        spare.tick_within(0) on_refused 5;
+        return _;
+    }
+}
+
+test RefusalDiscardReview.replace_on_return "the replacement reads the caller's parameter" {
+    receiver { }
+    arg _ = 17;
+    expect refuse 17;
+}
+
+test RefusalDiscardReview.discard_in_statement "a successful discarded call leaves the parameter alone" {
+    receiver { }
+    arg _ = 23;
+    expect return 23;
+}
+
+test RefusalDiscardReview.fallback_in_statement "a fallback evaluated for what it does leaves the parameter alone" {
+    receiver { }
+    arg _ = 23;
+    expect return 23;
+}
+
+test RefusalDiscardReview.fallback_through_a_copy "a fallback after a change through a copy leaves the parameter alone" {
+    receiver { spare: new google.protobuf.Int64Value { value: 2 } }
+    arg _ = 23;
+    expect return 23;
+}

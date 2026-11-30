@@ -178,8 +178,12 @@ the method refused. `on_refused fail` is `ProtoCrossRefusals.Fail<T>(name)` in t
 which writes the method's name as the language spells it and ends the program as `on_zero fail` does. A
 call that passes a refusal on is tested by an `if` before the rest of its statement, and gives the
 refusal straight to the calling method's own `refusal`, which the method being called sets as it
-refuses. Each `out var` is given a name of its own in the method, since C# keeps it in scope in the
-whole block around its statement.
+refuses. A call whose clause refuses with a value of its own is tested the same way, with its refusal
+discarded, `out _`, and the value set in the calling method's `refusal` where it refused. Each
+`out var` is given a name of its own in the method, since C# keeps it in scope in the whole block
+around its statement. In a method that declares a name `_` of its own, C# would read a bare `_` as that
+name, so there a discarded `out` is `out var _`, and a fallback evaluated for what it does is
+`var (_, _) = (fallback, 0);` rather than `_ = fallback;`.
 
 A division, a conversion to an enum or a lookup whose clause refuses is tested by an `if` before the
 rest of its statement too, through the support file's helper that gives null where the clause would
@@ -474,8 +478,11 @@ for its value is a lambda called where it is written, as a message literal is, t
 method builds and refuses with under names nothing in the call reads, calls it, and gives what it built
 or what the clause says instead. `on_refused fail` calls `protocross_runtime::refused(name)`, which
 writes the line the C# runtime writes. A call that passes a refusal on is tested by an `if` before the
-rest of its statement, and is handed the calling method's own `refusal`. A loop over a field of what such
-a call built keeps it in a local first, as it keeps any call's result.
+rest of its statement, and is handed the calling method's own `refusal`. A call whose clause refuses with
+a value of its own is handed a local of the type the call refuses with instead, in a block of its own under
+a name nothing in the call or the value reads, and the value is assigned to the calling method's
+`refusal` where it refused. A loop over a field of what such a call built keeps it in a local first, as it
+keeps any call's result.
 
 A division, a conversion to an enum or a lookup whose clause refuses is tested before the rest of its
 statement too, in a block of its own. It goes through the runtime's helper that takes a fallback, as a

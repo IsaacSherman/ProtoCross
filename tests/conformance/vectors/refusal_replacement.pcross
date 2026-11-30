@@ -1,0 +1,177 @@
+// Conformance vectors for replacing a refusal (spec 16.3.1): 'on_refused refuse value' after a call to a
+// method that may refuse, which ends the calling method with a value of its own in place of the call's.
+//
+// The value has the calling method's refusal type, which need not be the type the call refuses with: a
+// string is replaced by a double, an int64, a message and another string. It is refused from each place a
+// call may stand on its own -- a statement, a 'var', a local's new value and a 'return' -- and evaluated only
+// where the call refused, so a value that would end the program does nothing where the call gives a value.
+// A 'mut fn' that changes a wrapper and then refuses leaves it changed, and the value reads it so.
+
+import proto "refusal_replacement.proto";
+
+extend google.protobuf.Int64Value {
+    // Raises the value, and refuses where that takes it past the limit.
+    mut fn raise_within(limit: int64) -> int64 refuses string {
+        value += 1;
+        if value > limit {
+            refuse "over the limit";
+        }
+
+        return value;
+    }
+}
+
+extend ReplacementGauge {
+    // Refuses with a string where the reading is negative.
+    fn checked_reading(x: int64) -> int64 refuses string {
+        if x < 0 {
+            refuse "a reading cannot be negative";
+        }
+
+        return x;
+    }
+
+    // Returns nothing, and refuses with a string where the reading is negative.
+    fn require_reading(x: int64) refuses string {
+        if x < 0 {
+            refuse "a reading cannot be negative";
+        }
+    }
+
+    // A double in place of a string, from a statement whose call returns nothing.
+    fn as_double(x: int64) -> int64 refuses double {
+        require_reading(x) on_refused refuse 12.4;
+        return x;
+    }
+
+    // A double in place of a string, from a statement whose call's value is not used.
+    fn read_first(x: int64) -> int64 refuses double {
+        checked_reading(x) on_refused refuse -0.5;
+        return x + 1;
+    }
+
+    // An int64 in place of a string, from a 'var'.
+    fn as_code(x: int64) -> int64 refuses int64 {
+        var read: int64 = checked_reading(x) on_refused refuse 100;
+        return read * 2;
+    }
+
+    // A message in place of a string, from a local's new value, built from what the caller holds.
+    fn as_message(x: int64) -> int64 refuses ReplacementRefusal {
+        var read: int64 = 0;
+        read = checked_reading(x) on_refused refuse new ReplacementRefusal { code: x, why: "negative" };
+        return read + 1;
+    }
+
+    // Another string in place of the call's, from a 'return'.
+    fn reworded(x: int64) -> int64 refuses string {
+        return checked_reading(x) on_refused refuse "a negative gauge: messy business";
+    }
+
+    // A value that would end the program, evaluated only where the call refused.
+    fn only_where_refused(x: int64, divisor: int64) -> int64 refuses int64 {
+        return checked_reading(x) on_refused refuse (100 / divisor on_zero fail);
+    }
+
+    // A change the call made before it refused stands, and the value reads it changed.
+    mut fn raised_spare(limit: int64) -> int64 refuses int64 {
+        if not has spare {
+            return 0;
+        }
+
+        return spare.raise_within(limit) on_refused refuse (spare.value * 10);
+    }
+}
+
+test ReplacementGauge.as_double "a call that does not refuse goes on" {
+    receiver { }
+    arg x = 5;
+    expect return 5;
+}
+
+test ReplacementGauge.as_double "refuses with a double in place of a string" {
+    receiver { }
+    arg x = -1;
+    expect refuse 12.4;
+}
+
+test ReplacementGauge.read_first "a call whose value is not used goes on" {
+    receiver { }
+    arg x = 2;
+    expect return 3;
+}
+
+test ReplacementGauge.read_first "refuses with a double from a call whose value is not used" {
+    receiver { }
+    arg x = -2;
+    expect refuse -0.5;
+}
+
+test ReplacementGauge.as_code "a var holds what the call gave" {
+    receiver { }
+    arg x = 4;
+    expect return 8;
+}
+
+test ReplacementGauge.as_code "refuses with an int64 in place of a string" {
+    receiver { }
+    arg x = -4;
+    expect refuse 100;
+}
+
+test ReplacementGauge.as_message "a local's new value is what the call gave" {
+    receiver { }
+    arg x = 2;
+    expect return 3;
+}
+
+test ReplacementGauge.as_message "refuses with a message built from a parameter" {
+    receiver { }
+    arg x = -7;
+    expect refuse new ReplacementRefusal { code: -7, why: "negative" };
+}
+
+test ReplacementGauge.reworded "a return gives what the call gave" {
+    receiver { }
+    arg x = 6;
+    expect return 6;
+}
+
+test ReplacementGauge.reworded "refuses with another string of the same type" {
+    receiver { }
+    arg x = -6;
+    expect refuse "a negative gauge: messy business";
+}
+
+test ReplacementGauge.only_where_refused "a value that would fail is not evaluated where the call gives one" {
+    receiver { }
+    arg x = 5;
+    arg divisor = 0;
+    expect return 5;
+}
+
+test ReplacementGauge.only_where_refused "the value is evaluated where the call refused" {
+    receiver { }
+    arg x = -5;
+    arg divisor = 4;
+    expect refuse 25;
+}
+
+test ReplacementGauge.only_where_refused "a value that fails ends the program where the call refused" {
+    receiver { }
+    arg x = -5;
+    arg divisor = 0;
+    expect fail;
+}
+
+test ReplacementGauge.raised_spare "a change within the limit is given" {
+    receiver { spare: new google.protobuf.Int64Value { value: 2 } }
+    arg limit = 5;
+    expect return 3;
+}
+
+test ReplacementGauge.raised_spare "the value reads the change made before the refusal" {
+    receiver { spare: new google.protobuf.Int64Value { value: 5 } }
+    arg limit = 5;
+    expect refuse 60;
+}

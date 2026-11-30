@@ -585,7 +585,7 @@ public sealed partial class Binder
         OnRefusedExpression? handled,
         Scope scope,
         MethodContext context)
-        => AnswerRefusal(BindInvocation(invocation, scope, context), handled, scope, context);
+        => AnswerRefusal(BindInvocation(invocation, scope, context), handled, standsOnItsOwn: true, scope, context);
 
     /// <summary>
     /// Reports a statement that is an expression but not a call, whose value would be computed and
@@ -974,6 +974,29 @@ public sealed partial class Binder
         return context with { Present = Without(context.Present, [.. ended.Select(end => end with { Cause = cause })]) };
     }
 
+    /// <summary>
+    /// <paramref name="context"/> as it stands once <paramref name="invocation"/> has returned, which is where what
+    /// its <c>on_refused</c> clause gives or refuses with is evaluated.
+    /// </summary>
+    /// <remarks>
+    /// A <c>mut fn</c> may change its receiver and then refuse, and the change stands (spec 16.3.1), so a guard before
+    /// the call says nothing about what the clause reads: <c>settle() on_refused refuse pending.cents</c> reads a
+    /// <c>pending</c> the call may have unset, and <c>empty() on_refused items[0]</c> a list it may have emptied.
+    /// Ending those facts only after the statement, with everything else it changes, let both reads through, as it
+    /// let an assignment's value read what reaching its target unset (<see cref="AfterReaching"/>).
+    /// </remarks>
+    private MethodContext AfterCalling(InvocationExpression invocation, Scope scope, MethodContext context)
+    {
+        if (context.Present.Count == 0)
+        {
+            return context;
+        }
+
+        var cause = ChangeAt(invocation);
+        var ended = FactsEndedByCalling(invocation, scope, context).Select(end => end with { Cause = cause });
+        return context with { Present = Without(context.Present, [.. ended]) };
+    }
+
     private IEnumerable<EndedFacts> FactsEndedBy(SyntaxNode node, Scope scope, MethodContext context) => node switch
     {
         AssignmentStatement assignment => FactsEndedByAssigning(assignment.Target, scope, context),
@@ -1049,6 +1072,13 @@ public sealed partial class Binder
 
     private IEnumerable<EndedFacts> FactsEndedByCalling(InvocationExpression invocation, Scope scope, MethodContext context)
     {
+        // The method the call was bound to says whether it changes anything, whatever else shares its name.
+        var target = _callTargets.GetValueOrDefault(invocation);
+        if (target is { IsMutating: false })
+        {
+            return [];
+        }
+
         switch (invocation.Callee)
         {
             case NameExpression name when context.ImplicitReceiver is { } receiver:
@@ -1074,11 +1104,12 @@ public sealed partial class Binder
                 // out of scope from here, and may be on the element another binding's guard tested. So
                 // an untraced call that could change anything ends what every binding showed, as an
                 // untraced assignment does: an append, which may write through a oneof member, or a
-                // call to any mut fn of that name.
+                // call to a mut fn, which is any of that name where the call bound to none.
                 if (traced is not { Message: { } message } trace)
                 {
                     return method == IrAppend.MethodName
                         || MapMethods.Named(method) is { } changes && MapMethods.Changes(changes)
+                        || target is { IsMutating: true }
                         || _methods.Any(entry => entry.Key.Method == method && entry.Value.IsMutating)
                             ? [EndedFacts.Untraced]
                             : [];

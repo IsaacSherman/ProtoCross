@@ -117,6 +117,30 @@ public class ProjectDiagnosticsTests
             return Scheduler.ForgetAsync(uri);
         }
 
+        /// <summary>How long a wait goes on while the scheduler still has work, before it fails all the same.</summary>
+        /// <remarks>
+        /// <para>
+        /// A backstop for a scheduler that never finishes, not the bound a wait is judged by. A wait for what a
+        /// document shows fails as soon as the scheduler has nothing left to compile and the document still does
+        /// not show it, since nothing would change what it shows after that (<see cref="ShownAsync"/>).
+        /// </para>
+        /// <para>
+        /// Ten seconds of wall clock was the bound, and it failed a full run in which the whole test process
+        /// stalled. The four tests running beside this one, each a fraction of a second on its own, all took 11.9 s
+        /// over the same twelve seconds, and the compile a close had scheduled had not run when the ten were up.
+        /// The same test had taken 5.2 s in the full run before. A clock measures the machine's load as much as
+        /// the scheduler; whether the scheduler is done measures only the scheduler.
+        /// </para>
+        /// </remarks>
+        private static readonly TimeSpan Patience = TimeSpan.FromSeconds(60);
+
+        /// <summary>Whether nothing is scheduled or compiling.</summary>
+        /// <remarks>
+        /// A compile publishes before it stops being pending, so once this is true everything scheduled so far has
+        /// published what it is going to.
+        /// </remarks>
+        private bool IsIdle => Scheduler.Pending == 0 && Scheduler.InFlight == 0;
+
         /// <summary>Waits until nothing is scheduled or compiling, failing when that never happens.</summary>
         /// <remarks>
         /// Asked before a test disturbs anything, so that what it sees afterwards was compiled because of
@@ -125,10 +149,12 @@ public class ProjectDiagnosticsTests
         /// </remarks>
         public async Task IdleAsync()
         {
-            var deadline = DateTime.UtcNow.AddSeconds(10);
-            while (Scheduler.Pending != 0 || Scheduler.InFlight != 0)
+            var deadline = DateTime.UtcNow + Patience;
+            while (!IsIdle)
             {
-                Assert.True(DateTime.UtcNow < deadline, "what was scheduled must finish before the test goes on");
+                Assert.True(
+                    DateTime.UtcNow < deadline,
+                    $"what was scheduled must finish before the test goes on, and {Busy()} after {Patience.TotalSeconds} s");
                 await Task.Delay(10, TestContext.Current.CancellationToken);
             }
         }
@@ -146,23 +172,44 @@ public class ProjectDiagnosticsTests
         /// What <paramref name="uri"/> shows once it shows something <paramref name="until"/> accepts,
         /// failing when nothing it is sent does.
         /// </summary>
+        /// <remarks>
+        /// It fails once the scheduler is idle and the document does not show it, rather than when a clock runs
+        /// out, for the reason <see cref="Patience"/> gives. Idleness is asked before what is shown is read: a
+        /// scheduler idle then has published everything it will, so what is read after it is final.
+        /// </remarks>
         public async Task<Diagnostic[]> ShownAsync(DocumentUri uri, Func<Diagnostic[], bool> until)
         {
-            var deadline = DateTime.UtcNow.AddSeconds(10);
+            var deadline = DateTime.UtcNow + Patience;
             while (true)
             {
+                var idle = IsIdle;
+                Diagnostic[]? shown;
                 lock (_latest)
                 {
-                    if (_latest.TryGetValue(uri.Text, out var shown) && until(shown))
+                    if (_latest.TryGetValue(uri.Text, out shown) && until(shown))
                     {
                         return shown;
                     }
                 }
 
-                Assert.True(DateTime.UtcNow < deadline, $"'{uri}' never showed what was waited for");
+                Assert.False(idle, $"'{uri}' never showed what was waited for, and nothing left to compile would show it. {Described(shown)}");
+                Assert.True(
+                    DateTime.UtcNow < deadline,
+                    $"'{uri}' never showed what was waited for, and {Busy()} after {Patience.TotalSeconds} s. {Described(shown)}");
                 await Task.Delay(10, TestContext.Current.CancellationToken);
             }
         }
+
+        /// <summary>What the scheduler still has, for a failure to say.</summary>
+        private string Busy() => $"{Scheduler.Pending} compilation(s) were pending and {Scheduler.InFlight} in flight";
+
+        /// <summary>What a document last showed, for a failure to say.</summary>
+        private static string Described(Diagnostic[]? shown) => shown switch
+        {
+            null => "Nothing was published for it.",
+            [] => "It last showed no diagnostics.",
+            _ => "It last showed: " + string.Join("; ", shown.Select(diagnostic => $"{diagnostic.Code} {diagnostic.Message}")),
+        };
     }
 
     private static bool Mentions(Diagnostic[] shown, string word)

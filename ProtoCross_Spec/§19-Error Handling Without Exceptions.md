@@ -14,7 +14,8 @@ The implemented failure model is:
   or a closed enum's default, for the same terminal failure ([12.1](./§12-Enums.md#121-an-enums-number)).
 - A refusal: any method may declare a type it refuses with, `-> Invoice refuses InvoiceRefusal`, and end
   with `refuse value;` rather than its result. Every call to it says what a refusal makes of it: a
-  fallback, `fail`, or `refuse`, which passes the same refusal on. A division, a conversion to an enum
+  fallback, `fail`, `refuse`, which passes the same refusal on, or `refuse value`, which refuses with a
+  value of the caller's own in its place. A division, a conversion to an enum
   and a lookup may refuse where they have no value, `on_zero refuse value`
   ([16.3.1](./§16-Methods.md#1631-refusals)).
 - A project's choice whether anything may end the program at all: `Failure/Termination = Forbidden`

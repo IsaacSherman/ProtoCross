@@ -166,7 +166,8 @@ The IR preserves:
 - **A refusal.** A method that may refuse carries the type it refuses with, on its signature, since a
   call reaches the signature and not the method. `refuse` is a statement of its own that ends the method.
   Every call to a method that may refuse is a node around the call holding what a refusal makes of it: a
-  fallback, which it holds too, `fail`, or `refuse`. A call written with no clause holds that it has
+  fallback, which it holds too, `fail`, or `refuse`, with the value the clause refuses with in place of
+  the call's own refusal, where it gives one, held where a fallback would be. A call written with no clause holds that it has
   none, so a backend never meets a call to such a method bare ([16.3.1](./§16-Methods.md#1631-refusals)). A division, a conversion to an
   enum and a lookup whose clause refuses carry that as their behavior, with the refusal where a fallback
   would be, and the IR answers which operation's clause refuses and what with, and which expression of a

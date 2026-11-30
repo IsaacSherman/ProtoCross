@@ -129,7 +129,8 @@ public sealed partial class Binder
             declaredType = ErrorType.Instance;
         }
 
-        var initializer = BindExpression(declaration.Initializer, scope, context, declaredType);
+        var initializer = BindExpression(
+            declaration.Initializer, scope, context with { Standing = declaration.Initializer }, declaredType);
 
         if (declaredType is not null
             && declaredType is not ErrorType
@@ -193,7 +194,7 @@ public sealed partial class Binder
         // the value is bound as a statement's would be rather than told it has no value as well.
         var value = context.ReturnType is VoidType && StandingCallOf(statement.Value) is var (invocation, handled)
             ? BindStandingCall(invocation, handled, scope, context)
-            : BindExpression(statement.Value, scope, context, context.ReturnType);
+            : BindExpression(statement.Value, scope, context with { Standing = statement.Value }, context.ReturnType);
 
         if (context.ReturnType is VoidType)
         {
@@ -402,7 +403,7 @@ public sealed partial class Binder
 
         Use(local.Id, name.Name.Span, ReferenceKind.Write);
 
-        var value = BindExpression(statement.Value, scope, context, local.Type);
+        var value = BindExpression(statement.Value, scope, context with { Standing = statement.Value }, local.Type);
 
         if (value.Type is not ErrorType && local.Type is not ErrorType && !TypesMatch(local.Type, value.Type))
         {

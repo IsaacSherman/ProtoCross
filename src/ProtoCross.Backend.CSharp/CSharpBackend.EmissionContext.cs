@@ -158,7 +158,7 @@ public sealed partial class CSharpBackend
     /// (<see cref="Expression"/>), which has no method to ask.
     /// </para>
     /// <para>
-    /// A call that passes a refusal on stands on its own, and its statement declares the local the same way, as
+    /// A call that refuses in turn stands on its own, and its statement declares the local the same way, as
     /// does the statement an operation whose clause refuses stands in (<see cref="EmitClauseRefusal"/>). A call
     /// to a method that returns nothing builds nothing, and is given none.
     /// </para>
@@ -254,6 +254,33 @@ public sealed partial class CSharpBackend
         /// </remarks>
         public IReadOnlyDictionary<IrExpression, string> Built { get; init; }
             = new Dictionary<IrExpression, string>(ReferenceEqualityComparer.Instance);
+
+        /// <summary>
+        /// Whether the method being written declares a name <c>_</c> of its own: a parameter, a local or a loop's
+        /// binding.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// C# reads a bare <c>_</c> as a discard only where no <c>_</c> is in scope. Where one is, <c>out _</c>
+        /// writes into it and <c>_ = value;</c> assigns it, so a call's discarded refusal would overwrite the
+        /// method's own <c>_</c>, and a clause that reads <c>_</c> afterwards would read the refusal instead.
+        /// <c>out var _</c> and a deconstruction's <c>_</c> discard whatever is in scope (<see cref="DiscardedOut"/>,
+        /// <see cref="Discarding"/>).
+        /// </para>
+        /// <para>
+        /// Those spellings are written only where the method declares <c>_</c>, so what C# writes for every other
+        /// method has not moved. Not escaping the method's own name instead: <c>@_</c> is the same identifier, and
+        /// any other name would change a parameter's name in the method's signature.
+        /// </para>
+        /// </remarks>
+        public bool DeclaresUnderscore { get; init; }
+
+        /// <summary>The <c>out</c> argument a call hands what nothing reads to.</summary>
+        public string DiscardedOut => DeclaresUnderscore ? "out var _" : "out _";
+
+        /// <summary>A statement that evaluates <paramref name="expression"/> for what it does, and discards its value.</summary>
+        public string Discarding(string expression)
+            => DeclaresUnderscore ? $"var (_, _) = ({expression}, 0);" : $"_ = {expression};";
 
         public string NamespaceOf(MessageDescriptor receiver) => NameConventions.GetCSharpBehaviorNamespace(receiver, Project);
 

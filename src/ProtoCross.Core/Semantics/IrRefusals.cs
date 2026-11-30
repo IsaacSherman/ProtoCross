@@ -18,9 +18,10 @@ public static class IrRefusals
     /// value. Asked of the node rather than of its behavior, because the four behaviors are four enums.
     /// </para>
     /// <para>
-    /// A call that passes a refusal on, <c>on_refused refuse</c>, is not one of these. It has no value of its own
-    /// to refuse with, since it passes on the one it was given, and the backends call it in a shape of their own
-    /// (<see cref="IrRefusableCall"/>).
+    /// A call to a method that may refuse is not one of these, whether its clause passes the refusal on,
+    /// <c>on_refused refuse</c>, or refuses with a value in its place, <c>on_refused refuse value</c>. Its method
+    /// gives what it built and what it refused with through parameters rather than as a value that may be missing,
+    /// so the backends call it in a shape of their own (<see cref="IrRefusableCall"/>).
     /// </para>
     /// </remarks>
     public static IrExpression? ClauseRefusalOf(IrExpression expression) => expression switch

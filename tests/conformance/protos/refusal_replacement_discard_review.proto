@@ -1,0 +1,11 @@
+syntax = "proto3";
+
+package protocross.conformance;
+
+import "google/protobuf/wrappers.proto";
+
+// refusal_replacement_discard_review.pcross -- methods with a parameter named '_', which C# must not take a
+// discard for. The spare reading is a wrapper, which C# holds as its value and changes through a copy.
+message RefusalDiscardReview {
+  google.protobuf.Int64Value spare = 1;
+}

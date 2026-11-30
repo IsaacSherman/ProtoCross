@@ -258,7 +258,8 @@ Implemented:
 - Refusals. Any method may refuse, `fn create(options: InvoiceOptions) -> Invoice refuses
   InvoiceRefusal`, ending with `refuse value;` instead of its result, with a type of the author's
   choosing. Every call to one says what a refusal makes of it: `on_refused <fallback>`,
-  `on_refused fail`, or `on_refused refuse` to pass it on. A method that only returns is called as
+  `on_refused fail`, `on_refused refuse` to pass it on, or `on_refused refuse value` to refuse with a
+  value of the caller's own type in its place. A method that only returns is called as
   before. A division, a conversion to an enum and a map lookup may refuse where they have no value:
   `count / seconds on_zero refuse value`, and likewise `on_unknown refuse` and `on_missing refuse`.
   C# and C++ both generate the method as `bool Create(…, out result, out refusal)`, references in C++,

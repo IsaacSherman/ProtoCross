@@ -138,7 +138,8 @@ Normative Requirement:
   Its fallback is a unary expression, as `on_missing`'s is, and the clause ends the postfix chain, so
   `(Invoice.factory.create(o) on_refused fail).total` reads a member of what the call gives
   ([16.3.1](./§16-Methods.md#1631-refusals)). A value after `on_refused refuse` is the refusal to refuse with
-  instead, which only a list's try method takes ([14.1](./§14-Repeated%20Fields%20and%20Collections.md#141-supported-operations)). The clause's statement, or
+  instead, a unary expression as a fallback is, after a call to any method that may refuse and after a list's
+  try method ([14.1](./§14-Repeated%20Fields%20and%20Collections.md#141-supported-operations)). The clause's statement, or
   the expression around it, ends with a token that begins no value, so `refuse` alone passes the
   refusal on.
 - `_pCrossMath` is reserved ([6.4](./§6-Lexical%20Structure.md#64-keywords)). It is a primary expression,

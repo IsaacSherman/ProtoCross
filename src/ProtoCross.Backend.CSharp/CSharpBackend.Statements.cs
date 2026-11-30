@@ -46,11 +46,11 @@ public sealed partial class CSharpBackend
                 break;
             }
 
-            // A call that passes a refusal on is tested before the statement it stands in does anything.
+            // A call that refuses in turn is tested before the statement it stands in does anything.
             case IrVariableDeclaration { Initializer: IrRefusableCall { OnRefused: RefusalBehavior.Refuse } passed } declaration:
             {
                 var built = placement.Built[passed];
-                EmitPassedOn(writer, passed, body, built);
+                EmitRefusingInTurn(writer, passed, body, $"out var {built}");
                 writer.WriteLine(
                     $"{TypeName(declaration.Local.Type)} {Escape(declaration.Local.Name)} = {BuiltValue(passed, built, body)};");
                 break;
@@ -59,15 +59,24 @@ public sealed partial class CSharpBackend
             case IrAssignment { Value: IrRefusableCall { OnRefused: RefusalBehavior.Refuse } passed } assignment:
             {
                 var built = placement.Built[passed];
-                EmitPassedOn(writer, passed, body, built);
+                EmitRefusingInTurn(writer, passed, body, $"out var {built}");
                 writer.WriteLine($"{Expression(assignment.Target, placement)} = {BuiltValue(passed, built, body)};");
                 break;
             }
 
             // Both methods give what they built and refused through parameters of one type, so the call is handed this one's.
-            case IrReturn { Value: IrRefusableCall { OnRefused: RefusalBehavior.Refuse } passed } when body.Outs is { Result: { } result } outs:
+            case IrReturn { Value: IrRefusableCall { OnRefused: RefusalBehavior.Refuse, Fallback: null } passed }
+                when body.Outs is { Result: { } result } outs:
                 writer.WriteLine(
                     $"return {EmitCall(passed.Call, placement, ReceiverName, $"out {result}", $"out {outs.Refusal}")};");
+                break;
+
+            // The call builds into this method's result as one that passes its refusal on does, but only says it built
+            // once it is known not to have refused, since the clause's value takes the place of its refusal.
+            case IrReturn { Value: IrRefusableCall { OnRefused: RefusalBehavior.Refuse } replaced }
+                when body.Outs is { Result: { } result } outs:
+                EmitRefusingInTurn(writer, replaced, body, $"out {result}");
+                EmitBuilt(writer, null, outs, placement, body.CopiesIntoLocals);
                 break;
 
             case IrReturn returned when body.Outs is { } outs:

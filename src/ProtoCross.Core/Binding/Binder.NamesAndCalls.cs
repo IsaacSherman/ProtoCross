@@ -539,7 +539,7 @@ public sealed partial class Binder
     /// </para>
     /// </remarks>
     private IrExpression BindCallValue(InvocationExpression invocation, Scope scope, MethodContext context)
-        => AnswerRefusal(ValueOfCall(invocation, scope, context), null, scope, context);
+        => AnswerRefusal(ValueOfCall(invocation, scope, context), null, StandsOnItsOwn(invocation, context), scope, context);
 
     /// <summary>
     /// Binds a call for its value, refusing one to a method that returns nothing, before anything says what a
@@ -757,6 +757,7 @@ public sealed partial class Binder
     {
         var methodName = signature.Name;
         Use(signature.Id, methodNameSpan);
+        _callTargets[invocation] = signature;
 
         // Reported and then bound as the call it is. The call is well formed and resolves; what is
         // wrong is only where its target is generated, and binding it for what it is keeps a

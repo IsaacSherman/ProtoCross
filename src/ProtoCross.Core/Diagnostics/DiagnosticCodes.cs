@@ -57,9 +57,17 @@ public static class DiagnosticCodes
     /// PC0135 refused a refusal declared by a method of an extend block, from #84, which let only a
     /// factory's methods refuse, until #16 let every method refuse. It did not reach a release either.
     /// </para>
+    /// <para>
+    /// PC0151 refused <c>on_refused refuse value</c> after a call to a method a source declares, from #221,
+    /// which let only a list's try method take a value there, until 0.9.2 let a caller refuse with a value of
+    /// its own in place of any method's refusal. It reached 0.9.0.
+    /// </para>
     /// </remarks>
     public static readonly IReadOnlySet<string> Retired =
-        new HashSet<string>(StringComparer.Ordinal) { "PC0038", "PC0060", "PC0062", "PC0135", "PC1001", "PC1002", "PC1101", "PC1102" };
+        new HashSet<string>(StringComparer.Ordinal)
+        {
+            "PC0038", "PC0060", "PC0062", "PC0135", "PC0151", "PC1001", "PC1002", "PC1101", "PC1102",
+        };
 
     // ------------------------------------------------------- sources and schemas
 
@@ -767,8 +775,8 @@ public static class DiagnosticCodes
 
     /// <summary>
     /// A refusal from inside an expression, where the method cannot end before the rest of the expression is
-    /// evaluated: <c>on_refused refuse</c> on a call, or <c>refuse</c> after <c>on_zero</c>, <c>on_unknown</c> or
-    /// <c>on_missing</c> (spec 16.3.1).
+    /// evaluated: <c>on_refused refuse</c> on a call, with a value or without, or <c>refuse</c> after
+    /// <c>on_zero</c>, <c>on_unknown</c> or <c>on_missing</c> (spec 16.3.1).
     /// </summary>
     public static readonly DiagnosticDescriptor RefusalInsideAnExpression =
         new("PC0142", DiagnosticSeverity.Error, "refusal inside an expression");
@@ -818,13 +826,6 @@ public static class DiagnosticCodes
     /// </summary>
     public static readonly DiagnosticDescriptor NothingToPassOn =
         new("PC0150", DiagnosticSeverity.Error, "no refusal to pass on");
-
-    /// <summary>
-    /// <c>on_refused refuse value</c> after a call to a method a source declares, whose refusal is passed on as it is
-    /// rather than replaced (spec 16.3.1).
-    /// </summary>
-    public static readonly DiagnosticDescriptor RefusalCannotBeReplaced =
-        new("PC0151", DiagnosticSeverity.Error, "refusal cannot be replaced");
 
     /// <summary>
     /// A list's index, <c>items[i]</c> or <c>items[^j]</c>, that the facts where it is written do not show to be in

@@ -1,0 +1,20 @@
+syntax = "proto3";
+
+package protocross.conformance;
+
+import "google/protobuf/wrappers.proto";
+
+// refusal_replacement.pcross -- a refusal replaced by one of the caller's own (spec 16.3.1):
+// 'on_refused refuse value' after a call to a method that may refuse.
+//
+// A gauge whose readings refuse with a string where they are negative, read by methods that refuse with a
+// double, an int64, a message and another string instead. Its spare reading is a wrapper, which C# holds as
+// its value and changes through a copy.
+message ReplacementGauge {
+  google.protobuf.Int64Value spare = 1;
+}
+
+message ReplacementRefusal {
+  int64 code = 1;
+  string why = 2;
+}

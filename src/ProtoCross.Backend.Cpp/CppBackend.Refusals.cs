@@ -15,9 +15,9 @@ namespace ProtoCross.Backend.Cpp;
 /// <para>
 /// A call written for its value is a lambda called where it is written, as a message literal is, that declares
 /// what the method builds and refuses with, calls it, and gives what it built or what the clause says instead.
-/// The fallback is evaluated only where the method refused, as the language orders it. A call that passes a
-/// refusal on stands on its own (spec 16.3), so its statement tests it before anything else, and leaves the method
-/// with the same refusal.
+/// The fallback is evaluated only where the method refused, as the language orders it. A call that refuses in turn
+/// stands on its own (spec 16.3), so its statement tests it before anything else, and leaves the method with the
+/// same refusal, or with the clause's value in its place.
 /// </para>
 /// <para>
 /// A division, a conversion to an enum or a lookup whose clause refuses stands on its own too, and is tested the same
@@ -54,7 +54,7 @@ public sealed partial class CppBackend
                 RefusalBehavior.Fallback => $"return {Expression(refusable.Fallback!, placement)};",
                 RefusalBehavior.Fail => $"{RuntimeNamespace}::refused({FormatString(refusable.Call.Target.QualifiedName)});",
                 _ => throw new ArgumentOutOfRangeException(
-                    nameof(refusable), refusable.OnRefused, "A refusal passed on or left unanswered is never a value a backend writes."),
+                    nameof(refusable), refusable.OnRefused, "A refusal answered in turn or left unanswered is never a value a backend writes."),
             });
         }
 
@@ -69,37 +69,58 @@ public sealed partial class CppBackend
     }
 
     /// <summary>
-    /// Tests a call that passes its method's refusal on, and leaves the method being written with it where it
-    /// refused, before anything after it runs (spec 16.3).
+    /// Tests a call whose clause refuses in turn, and leaves the method being written with a refusal where it
+    /// refused, before anything after it runs (spec 16.3): the call's own, passed on, or the clause's value in its
+    /// place.
     /// </summary>
     /// <param name="result">What the call builds into, or null for a method that returns nothing.</param>
     /// <remarks>
-    /// The refusal goes straight into the method's own reference, which the method being called sets as it
-    /// refuses, so nothing copies it from one to the other.
+    /// <para>
+    /// A refusal passed on goes straight into the method's own reference, which the method being called sets as
+    /// it refuses, so nothing copies it from one to the other.
+    /// </para>
+    /// <para>
+    /// A refusal the clause replaces is set aside in a local of its own, in a block of its own so the local is gone
+    /// after it, under a name that nothing the call or the clause's value reads, and that is not what the call
+    /// builds into. The clause's value is evaluated only after the call refused, as the language orders it.
+    /// </para>
     /// </remarks>
-    private static void EmitPassedOn(SourceWriter writer, IrRefusableCall passed, string? result, Placement placement)
+    private static void EmitRefusingInTurn(SourceWriter writer, IrRefusableCall refusable, string? result, Placement placement)
     {
-        var refusal = placement.Outs!.Refusal;
-        using var refused = writer.Block(
-            $"if (!{EmitCall(passed.Call, placement, [.. new[] { result, refusal }.OfType<string>()])})");
+        var outs = placement.Outs!;
+        if (refusable.Fallback is not { } replacement)
+        {
+            using var passedOn = writer.Block(
+                $"if (!{EmitCall(refusable.Call, placement, [.. new[] { result, outs.Refusal }.OfType<string>()])})");
+            writer.WriteLine("return false;");
+            return;
+        }
+
+        using var scope = writer.Block(string.Empty);
+        string[] taken = result is null ? [.. OutNames(placement)] : [.. OutNames(placement), result];
+        var setAside = NamesFor(refusable, taken).Next("refused");
+        writer.WriteLine($"{TypeName(refusable.Call.Target.Refusal!)} {setAside}{{}};");
+        using var replaced = writer.Block(
+            $"if (!{EmitCall(refusable.Call, placement, [.. new[] { result, setAside }.OfType<string>()])})");
+        writer.WriteLine($"{outs.Refusal} = {Expression(replacement, placement)};");
         writer.WriteLine("return false;");
     }
 
     /// <summary>
-    /// Passes a refusal on from a call whose result goes somewhere that already exists, or nowhere: into a local
-    /// of its own first, so nothing is changed where the method refused.
+    /// Refuses in turn from a call whose result goes somewhere that already exists, or nowhere: into a local of
+    /// its own first, so nothing is changed where the method refused.
     /// </summary>
     /// <param name="target">Where what the call built is stored, or null where it is not used.</param>
     /// <remarks>
     /// In a block of its own, so the local is gone after it, under a name nothing in the statement reads.
     /// </remarks>
-    private static void EmitPassedOnInto(
-        SourceWriter writer, IrRefusableCall passed, string? target, IrStatement statement, Placement placement)
+    private static void EmitRefusingInTurnInto(
+        SourceWriter writer, IrRefusableCall refusable, string? target, IrStatement statement, Placement placement)
     {
         using var scope = writer.Block(string.Empty);
         var built = NamesFor(statement, [.. OutNames(placement)]).Next("built");
-        writer.WriteLine($"{TypeName(passed.Type)} {built}{{}};");
-        EmitPassedOn(writer, passed, built, placement);
+        writer.WriteLine($"{TypeName(refusable.Type)} {built}{{}};");
+        EmitRefusingInTurn(writer, refusable, built, placement);
         if (target is not null)
         {
             writer.WriteLine($"{target} = {built};");

@@ -20,7 +20,7 @@ namespace ProtoCross.Tests;
 /// backends compile and run. These cover what the corpus cannot: every refusal of a program, and the
 /// shape of what is generated.
 /// </remarks>
-public class RefusalTests
+public partial class RefusalTests
 {
     private const string Schema =
         """

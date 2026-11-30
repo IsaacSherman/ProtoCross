@@ -295,7 +295,9 @@ public sealed partial class Binder
     /// The fallback is the element's type, with no implicit conversion, and evaluated only where there is no element.
     /// </para>
     /// </remarks>
-    private IrExpression AnswerOutOfRange(IrElementLookup lookup, OnRefusedExpression? handled, Scope scope, MethodContext context)
+    /// <param name="standsOnItsOwn">Whether the call stands on its own, as <see cref="AnswerRefusal"/> takes it.</param>
+    private IrExpression AnswerOutOfRange(
+        IrElementLookup lookup, OnRefusedExpression? handled, bool standsOnItsOwn, Scope scope, MethodContext context)
     {
         var name = RepeatedMethods.NameOf(lookup.Method);
         if (handled is null)
@@ -305,7 +307,7 @@ public sealed partial class Binder
                 $"'{name}' refuses where there is no element at its index, so a call to it has to say what a refusal "
                 + "makes of it.",
                 lookup.Span,
-                $"{Written(WaysToAnswerOutOfRange(lookup, context))} (spec 14.1).");
+                $"{Written(WaysToAnswerOutOfRange(lookup, standsOnItsOwn, context))} (spec 14.1).");
             return lookup;
         }
 
@@ -316,7 +318,7 @@ public sealed partial class Binder
                 DiagnosticCodes.NothingToPassOn,
                 $"'{name}' refuses with no value of its own, so there is no refusal to pass on.",
                 clause.Span,
-                $"{Written(WaysToAnswerOutOfRange(lookup, context))} (spec 14.1).");
+                $"{Written(WaysToAnswerOutOfRange(lookup, standsOnItsOwn, context))} (spec 14.1).");
             return lookup with { Span = handled.Span };
         }
 
@@ -332,7 +334,7 @@ public sealed partial class Binder
 
         if (clause.Fallback is not { } written)
         {
-            ReportIfTerminationIsForbidden("'on_refused fail'", clause.Span, WaysToAnswerOutOfRange(lookup, context));
+            ReportIfTerminationIsForbidden("'on_refused fail'", clause.Span, WaysToAnswerOutOfRange(lookup, standsOnItsOwn, context));
             return lookup with { OnRefused = OutOfRangeBehavior.Fail, Span = handled.Span };
         }
 
@@ -355,13 +357,19 @@ public sealed partial class Binder
     /// A fallback always, <c>fail</c> where the project allows ending the program, and a refusal of the method's own
     /// where it declares one: a try method refuses with nothing a caller could pass on. Where ending the program is
     /// forbidden, a method that declares no refusal is told it could, as it is after a call (<see cref="WaysToAnswer"/>).
+    /// A call inside another expression is offered no refusal, as a call to a method is not.
     /// </remarks>
-    private List<string> WaysToAnswerOutOfRange(IrElementLookup lookup, MethodContext context)
+    private List<string> WaysToAnswerOutOfRange(IrElementLookup lookup, bool standsOnItsOwn, MethodContext context)
     {
         List<string> ways = [$"'on_refused' and a '{lookup.Type.DisplayName}' after the call"];
         if (!TerminationIsForbidden)
         {
             ways.Add("'on_refused fail' to end the program where there is no element");
+        }
+
+        if (!standsOnItsOwn)
+        {
+            return ways;
         }
 
         switch (context.Method)

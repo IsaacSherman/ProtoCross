@@ -3,6 +3,7 @@ using ProtoCross.LanguageServer.Hosting;
 using ProtoCross.LanguageServer.Protocol;
 using ProtoCross.LanguageServer.Protocol.Lsp;
 using ProtoCross.LanguageServer.Workspace;
+using ProtoCross.Tests.Harness;
 using Xunit;
 using LspFolder = ProtoCross.LanguageServer.Protocol.Lsp.WorkspaceFolder;
 
@@ -25,8 +26,16 @@ public partial class LanguageServerDiagnosticRoutingTests
 
     /// <summary>
     /// Compiles <c>source.pcross</c> in <paramref name="directory"/> as an editor would, and returns what
-    /// was published by the time the document is sent a diagnostic carrying <paramref name="awaited"/>.
+    /// was published once the document is sent a diagnostic carrying <paramref name="awaited"/> and the
+    /// compile that sent it has published the rest.
     /// </summary>
+    /// <remarks>
+    /// The router writes a compile's messages one at a time, and the document's can come before the
+    /// project file's. Reading as soon as the document's arrived saw the project file's only when its write
+    /// beat the test's read. On a loaded Windows runner it did not: 36 ms into the test, nothing had been
+    /// published for the project file, where PC2008 belonged. A compile publishes before it stops being in
+    /// flight, so once the scheduler is idle, every message it was going to send has been seen.
+    /// </remarks>
     private static async Task<(List<PublishDiagnosticsParams> Published, DocumentUri Document)> PublishedAsync(
         string directory,
         string sourceDirectory,
@@ -74,11 +83,25 @@ public partial class LanguageServerDiagnosticRoutingTests
             debounce: TimeSpan.Zero);
 
         scheduler.Schedule(document);
-        await sawIt.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await sawIt.Task.WaitAsync(Liveness.Patience, TestContext.Current.CancellationToken);
+        await IdleAsync(scheduler);
 
         lock (published)
         {
             return ([.. published], document);
+        }
+    }
+
+    /// <summary>Waits until nothing is scheduled or compiling, failing when that never happens.</summary>
+    private static async Task IdleAsync(CompileScheduler scheduler)
+    {
+        var deadline = DateTime.UtcNow + Liveness.Patience;
+        while (scheduler.Pending != 0 || scheduler.InFlight != 0)
+        {
+            Assert.True(
+                DateTime.UtcNow < deadline,
+                $"the compile must finish publishing, and {scheduler.Pending} pending and {scheduler.InFlight} in flight remained after {Liveness.Patience.TotalSeconds} s");
+            await Task.Delay(10, TestContext.Current.CancellationToken);
         }
     }
 
